@@ -1,0 +1,35 @@
+---
+name: nanopublication-evidence
+description: "Extract atomic scientific assertions from papers or supplied research materials; split compound conclusions, bind each assertion to minimal verbatim evidence and exact source locations, check support and provenance, and export machine-readable nanopublication JSON. Use for evidence-grounded scientific reading, claim extraction or verification, structured translation/QA with traceable evidence, and Nanopublication generation. Not for a summary without source verification, general literature search, or non-scientific text classification."
+---
+
+# Nanopublication evidence workflow
+
+Version 1.0. Read `references/method.md` before extracting and `references/schema.md` before writing output. Resolve these resources and `scripts/check_result.py` relative to the directory containing this `SKILL.md`, never relative to the caller's working directory. No installation or third-party package is needed.
+
+## Inputs and contract
+
+1. Read the actual `/input/case.json`, `/input/task.md`, and supplied material files. Identify the requested main product, material boundaries, `case_id`, and every original `output_contract` field, nesting level, type, and serialization rule. The task and actual files override filenames or domain labels.
+2. If `environment/resources.yaml` exists, use it to locate the pinned PDF, OCR, rendering, and other tools. Inspect tool availability before use. Work under `/app/work`; write final editable artifacts under `/app/output`.
+3. Immediately after reading the contract, initialize `/app/output/result.json` with honest typed empty values and `status=partial`; checkpoint after each source or small assertion batch and reserve a final write/validation pass. It must remain a valid JSON object with the exact input `case_id`, all original contract keys, `status`, `sources`, `uncertainty`, and `change_records`. If the contract already names these concepts, use its names and types; do not replace its schema with the generic schema.
+
+## Read and extract
+
+4. Extract actual PDF text with the available PDF tool; do not assume a pre-extracted answer layer exists. Record the source filename and PDF page while reading. If text is absent or garbled, render and OCR only the necessary pages, mark evidence as OCR-derived, and record residual reading uncertainty. Inspect cited figures/tables when prose alone is insufficient. If a tool fails, use another available reader or return an honest partial result rather than inventing text.
+5. Complete the requested answer, translation, extraction, verification, or knowledge structure first. For a non-extraction task, preserve the requested main product and add atomic assertions for its key scientific conclusions only when the contract permits. Never substitute a generic assertion table for the requested answer.
+6. For nanopublication extraction, cover every eligible conclusion in the requested scope, not merely the easiest sentences. Split at independent truth conditions: separate parallel outcomes, distinct subjects, and distinct cause/effect relations. Keep a value with its unit and comparison with its comparator. Preserve population, material, method, dose, time, environment, statistical scope, polarity, hedges, and study boundaries as qualifiers. Do not turn association into causation or an author's speculation into an observation.
+7. Assign one controlled `predicate` from the vocabulary in `references/method.md`; retain `predicate_verbatim` when wording matters. Use `other` rather than forcing an inaccurate relation. Give every assertion, evidence item, and source a stable local ID (`a001`, `e001`, `src001`).
+
+## Bind and check evidence
+
+8. Bind each assertion to the shortest verbatim quote that supports its subject, relation, object, direction, and essential qualifiers. Use multiple separately located evidence items when noncontiguous passages are jointly necessary; never join them with invented ellipses. A paragraph-sized quote is not a substitute for alignment. Whitespace or line-break normalization must be recorded. An OCR quote must reproduce the actual OCR output, use `extraction=ocr`, and disclose that original typography was not independently verified; translations must not be presented as original-language quotes.
+9. Every evidence item needs a `source_id`, exact `quote`, `location`, `support` (`direct`, `indirect`, or `contradicts`), and extraction method. Use PDF page (1-based), printed page when visible, section, paragraph, figure/table, row/column, caption, field, or equation identifiers as available. Never invent offsets, pages, DOI, authors, year, version, or identifiers. Put missing metadata in `uncertainty`.
+10. Set `support_status` and `confidence_basis` from the actual alignment, following `references/schema.md`. Unsupported or contradicted claims remain explicitly labeled in claim-verification tasks; do not manufacture unsupported assertions in extraction tasks. Retain conflicting values as separate scoped assertions and record the conflict; do not average or silently select one.
+11. Merge duplicates only when normalized subject, predicate, object, polarity, and all scope qualifiers have the same truth condition. Union their evidence and preserve all locations. Different populations, conditions, time points, or source versions are not duplicates.
+
+## Finish and recover
+
+12. Write the complete `result.json` using `references/schema.md` and the original contract. Use `success` only when all requested items are complete and key conclusions are checkable; `partial` for a usable result with unresolved gaps; `unable_to_determine` when the sole necessary material is absent/unreadable or the available evidence cannot answer the question; `refused` only for a boundary prohibition; and `failed` for an execution failure. Each non-success status needs a specific reason and manual takeover location in `uncertainty`.
+13. Re-read the saved JSON and check: exact contract keys/types and `case_id`; one truth condition per assertion; quote and locator for every supported assertion; source chain and IDs; no broadened causality or dropped qualifiers; explicit conflicts and unknowns; valid UTF-8 JSON without comments or Markdown fences. Record actual revisions in `change_records`.
+14. Optionally run the deterministic checker when Python is available; it checks structure, not scientific sufficiency. In the official image use `python3 /skills/weekly-skill/scripts/check_result.py --case /input/case.json --result /app/output/result.json`; elsewhere use the Skill-relative path and available `python`/`python3`. If unavailable or it fails, perform the same checklist manually and disclose the limitation. Do not let validation delay saving the main result.
+15. Return a concise final response naming the output path, status, number of assertions, and concrete unresolved limitations. A minimal synthetic input/call/output and a reusable 20-assertion task set are in `examples/`; they are examples only, never formal-case answers.
