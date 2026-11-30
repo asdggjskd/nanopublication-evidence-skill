@@ -1,0 +1,70 @@
+{
+  "example_kind": "synthetic_interface_demonstration",
+  "not_a_formal_case": true,
+  "input": {
+    "case.json": {
+      "case_id": "synthetic-demo",
+      "output_contract": {
+        "type": "object",
+        "required": ["assertions"],
+        "properties": {
+          "assertions": {"type": "array"}
+        }
+      }
+    },
+    "task.md": "Extract the scientific assertion from the supplied synthetic sentence and bind its minimal evidence.",
+    "synthetic.txt": "Under the synthetic demonstration condition, treatment X increased endpoint Y relative to control."
+  },
+  "invocation": {
+    "agent_request": "Use the nanopublication-evidence Skill to complete /input/task.md with the supplied materials and save /app/output/result.json.",
+    "optional_check": "python3 /skills/weekly-skill/scripts/check_result.py --case /input/case.json --result /app/output/result.json"
+  },
+  "illustrative_output": {
+    "case_id": "synthetic-demo",
+    "assertions": [
+      {
+        "id": "a001",
+        "statement": "Under the synthetic demonstration condition, treatment X increased endpoint Y relative to control.",
+        "subject": {"label": "treatment X", "identifier": null},
+        "predicate": "increases",
+        "predicate_verbatim": "increased",
+        "object": {"label": "endpoint Y", "value": null, "unit": null, "identifier": null},
+        "qualifiers": {"condition": "synthetic demonstration condition", "comparator": "control"},
+        "polarity": "positive",
+        "claim_type": "observation",
+        "evidence": [
+          {
+            "evidence_id": "e001",
+            "source_id": "src001",
+            "quote": "Under the synthetic demonstration condition, treatment X increased endpoint Y relative to control.",
+            "location": {"file": "synthetic.txt", "paragraph": 1},
+            "support": "direct",
+            "extraction": "text"
+          }
+        ],
+        "support_status": "supported",
+        "confidence": "high",
+        "confidence_basis": "The direct quote contains the subject, direction, endpoint, comparator, and condition.",
+        "related_assertions": []
+      }
+    ],
+    "sources": [
+      {
+        "source_id": "src001",
+        "file": "synthetic.txt",
+        "title": "Synthetic interface example; not a real publication",
+        "authors": [],
+        "year": null,
+        "version": null,
+        "identifier": null,
+        "url": null,
+        "access": "read"
+      }
+    ],
+    "status": "success",
+    "uncertainty": [],
+    "change_records": [
+      {"sequence": 1, "action": "saved_result", "reason": "Completed the synthetic demonstration."}
+    ]
+  }
+}

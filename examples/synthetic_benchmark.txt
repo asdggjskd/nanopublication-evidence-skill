@@ -1,0 +1,35 @@
+Under condition C, treatment X increased endpoint Y and decreased endpoint Z relative to control.
+
+In synthetic cells, compound A activated protein B and inhibited protein C.
+
+Exposure D was associated with outcome E in the synthetic cohort; causality was not assessed.
+
+At 24 hours, the response rate in synthetic group F was 42%.
+
+Synthetic groups G and H did not differ significantly in score S (p=0.20).
+
+On synthetic dataset D, method I had higher accuracy than method J.
+
+On synthetic dataset D, method K had lower error than method L.
+
+Intervention M improved recovery score N relative to synthetic control.
+
+Exposure O worsened symptom score P relative to synthetic control.
+
+In the synthetic randomized experiment, intervention Q caused a reduction in marker R.
+
+Marker S predicted outcome T in the synthetic validation cohort.
+
+Protein U bound ligand V in the synthetic binding assay.
+
+Marker W was expressed in synthetic cell type C.
+
+Protein P was located in the nucleus of synthetic cells.
+
+Domain D is part of synthetic protein P.
+
+The synthetic study used dataset D for model evaluation.
+
+The synthetic study evaluated intervention E for outcome F without reporting an effect estimate.
+
+The authors proposed mechanism M as a possible explanation for observation N.
