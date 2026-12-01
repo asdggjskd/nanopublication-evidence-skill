@@ -31,7 +31,6 @@ STATUSES = {"success", "partial", "unable_to_determine", "refused", "failed"}
 PRECISE_LOCATORS = {
     "pdf_page", "printed_page", "section", "paragraph", "figure", "panel",
     "table", "row", "column", "caption", "field", "equation", "xml_path",
-    "start_char", "end_char", "offsets",
 }
 SOURCE_KEYS = ("source_id", "file", "title", "authors", "year", "version", "identifier", "url", "access")
 SOURCE_ACCESS = {"read", "partially_read", "ocr_only", "unavailable"}
@@ -93,6 +92,73 @@ def matches_type(value: Any, expected: str) -> bool:
     return True
 
 
+def find_field_spec(specs: Any, key: str) -> Any:
+    """Find the contract spec for a field, including nested object properties."""
+    if not isinstance(specs, dict):
+        return None
+    if key in specs:
+        return specs[key]
+    for child in specs.values():
+        if isinstance(child, dict) and isinstance(child.get("properties"), dict):
+            found = find_field_spec(child["properties"], key)
+            if found is not None:
+                return found
+    return None
+
+
+def uses_default_items(spec: Any, required_properties: set[str]) -> bool:
+    """Extend unconstrained arrays/objects, but honor any explicit non-object item model."""
+    if not normalized_types(spec).intersection({"array", "any"}):
+        return False
+    if not isinstance(spec, dict) or "items" not in spec:
+        return True
+    items = spec["items"]
+    if not isinstance(items, dict):
+        return False
+    if not normalized_types(items).intersection({"object", "any"}):
+        return False
+    properties = items.get("properties")
+    if properties is None:
+        return True
+    return isinstance(properties, dict) and required_properties.issubset(properties)
+
+
+def has_precise_location(location: dict[str, Any]) -> bool:
+    start = location.get("start_char")
+    end = location.get("end_char")
+    has_boundary = "start_char" in location or "end_char" in location
+    valid_pair = (isinstance(start, int) and not isinstance(start, bool)
+                  and isinstance(end, int) and not isinstance(end, bool)
+                  and 0 <= start <= end)
+    if has_boundary and not valid_pair:
+        return False
+    return valid_pair or any(location.get(key) is not None for key in PRECISE_LOCATORS)
+
+
+def contract_predicates(specs: dict[str, Any]) -> set[str]:
+    """A nested or top-level contract enum/const overrides the fallback vocabulary."""
+    spec = find_field_spec(specs, "assertions")
+    if isinstance(spec, dict) and isinstance(spec.get("items"), dict):
+        properties = spec["items"].get("properties")
+        if isinstance(properties, dict) and isinstance(properties.get("predicate"), dict):
+            predicate_spec = properties["predicate"]
+            enum = predicate_spec.get("enum")
+            if isinstance(enum, list) and enum and all(isinstance(x, str) and x for x in enum):
+                return set(enum)
+            if isinstance(predicate_spec.get("const"), str) and predicate_spec["const"]:
+                return {predicate_spec["const"]}
+    return PREDICATES
+
+
+def qualifiers_allow_null(specs: dict[str, Any]) -> bool:
+    spec = find_field_spec(specs, "assertions")
+    if isinstance(spec, dict) and isinstance(spec.get("items"), dict):
+        properties = spec["items"].get("properties")
+        if isinstance(properties, dict) and "qualifiers" in properties:
+            return bool(normalized_types(properties["qualifiers"]).intersection({"null", "any"}))
+    return False
+
+
 def field_specs(contract: Any) -> tuple[dict[str, Any], set[str]]:
     """Read plain field maps, field lists, and object JSON schemas."""
     if isinstance(contract, list):
@@ -133,11 +199,18 @@ def validate_value(
     if not any(matches_type(value, item) for item in expected):
         errors.append(f"{path}: expected {sorted(expected)}, got {type(value).__name__}")
         return
-    if required and value in ("", [], {}):
-        message = f"{path}: required field is empty"
-        (errors if status == "success" else warnings).append(message)
     if not isinstance(spec, dict):
         return
+    if isinstance(spec.get("enum"), list) and value not in spec["enum"]:
+        errors.append(f"{path}: value is not in the contract enum")
+    if "const" in spec and value != spec["const"]:
+        errors.append(f"{path}: value does not match the contract const")
+    minimums = (("minLength", str, len), ("minItems", list, len), ("minProperties", dict, len))
+    for key, expected_type, measure in minimums:
+        minimum = spec.get(key)
+        if (isinstance(value, expected_type) and isinstance(minimum, int)
+                and not isinstance(minimum, bool) and measure(value) < minimum):
+            errors.append(f"{path}: violates {key}={minimum}")
     if isinstance(value, dict) and isinstance(spec.get("properties"), dict):
         child_required = {x for x in spec.get("required", []) if isinstance(x, str)}
         for key, child_spec in spec["properties"].items():
@@ -165,15 +238,11 @@ def find_assertions(value: Any) -> Any:
 
 
 def uses_default_assertion_model(specs: dict[str, Any], result: dict[str, Any]) -> bool:
-    """Do not impose the default assertion shape on a custom contract."""
-    spec = specs.get("assertions")
+    """Extend an unconstrained array, but never override a declared item model."""
+    spec = find_field_spec(specs, "assertions")
     if spec is None:
         return find_assertions(result) is not None
-    if isinstance(spec, dict) and isinstance(spec.get("items"), dict):
-        properties = spec["items"].get("properties")
-        if isinstance(properties, dict):
-            return {"id", "statement", "subject", "predicate", "object", "evidence"}.issubset(properties)
-    return True
+    return uses_default_items(spec, {"id", "statement", "subject", "predicate", "object", "evidence"})
 
 
 def resolve_concept(
@@ -188,6 +257,8 @@ def resolve_concept(
 def validate_assertions(
     assertions: Any,
     source_ids: set[str],
+    predicates: set[str],
+    allow_null_qualifiers: bool,
     errors: list[str],
     warnings: list[str],
 ) -> int:
@@ -220,9 +291,15 @@ def validate_assertions(
                 errors.append(f"{path}.{key}: expected object")
             elif not isinstance(assertion[key].get("label"), str) or not assertion[key]["label"].strip():
                 errors.append(f"{path}.{key}.label: missing non-empty string")
+        if "qualifiers" not in assertion:
+            errors.append(f"{path}.qualifiers: missing scope object")
+        elif assertion["qualifiers"] is None and allow_null_qualifiers:
+            pass
+        elif not isinstance(assertion.get("qualifiers"), dict):
+            errors.append(f"{path}.qualifiers: expected object; use an empty object only when no scope qualifier exists")
         predicate = assertion.get("predicate")
-        if isinstance(predicate, str) and predicate not in PREDICATES:
-            errors.append(f"{path}.predicate: uncontrolled value {predicate!r}")
+        if isinstance(predicate, str) and predicate not in predicates:
+            errors.append(f"{path}.predicate: value {predicate!r} is outside the active contract/fallback vocabulary")
         if predicate == "other" and not str(assertion.get("predicate_verbatim", "")).strip():
             errors.append(f"{path}.predicate_verbatim: required when predicate is 'other'")
         if assertion.get("support_status") not in SUPPORT_STATUSES:
@@ -282,8 +359,8 @@ def validate_assertions(
             else:
                 if not location.get("file"):
                     errors.append(f"{evidence_path}.location.file: missing filename")
-                if not any(location.get(key) is not None for key in PRECISE_LOCATORS):
-                    errors.append(f"{evidence_path}.location: add a page, paragraph, section, figure/table, field, equation, or computed offset")
+                if not has_precise_location(location):
+                    errors.append(f"{evidence_path}.location: add a page, paragraph, section, figure/table, field, equation, computed offsets, or a valid start_char/end_char pair")
             role = item.get("support")
             evidence_roles.add(role)
             if role not in SUPPORT_ROLES:
@@ -352,23 +429,22 @@ def run(case: Any, result: Any) -> tuple[dict[str, Any], int]:
         if key is None:
             errors.append(f"{canonical}: no contract-equivalent field found")
         elif value is None:
-            errors.append(f"{key}: required runtime field is missing")
-        elif key == canonical and not isinstance(value, list):
+            runtime_spec = specs.get(key)
+            if runtime_spec is None or not normalized_types(runtime_spec).intersection({"null", "any"}):
+                errors.append(f"{key}: required runtime field is missing")
+        elif key == canonical and key not in specs and not isinstance(value, list):
             errors.append(f"{key}: default expects array, got {type(value).__name__}")
 
     default_model = uses_default_assertion_model(specs, result)
-    source_key, _ = resolved["sources"]
-    sources = result.get("sources", []) if source_key == "sources" else []
+    source_key, source_value = resolved["sources"]
+    sources = source_value if source_key is not None else []
     source_ids: set[str] = set()
-    default_source_model = source_key == "sources"
-    source_spec = specs.get("sources")
-    if isinstance(source_spec, dict) and isinstance(source_spec.get("items"), dict):
-        properties = source_spec["items"].get("properties")
-        if isinstance(properties, dict):
-            default_source_model = {"source_id", "file"}.issubset(properties)
+    source_spec = specs.get(source_key) if source_key is not None else None
+    default_source_model = (source_key is not None and
+                            (source_spec is None or uses_default_items(source_spec, {"source_id", "file"})))
     if isinstance(sources, list):
         for index, source in enumerate(sources):
-            path = f"sources[{index}]"
+            path = f"{source_key}[{index}]"
             if not isinstance(source, dict):
                 if default_source_model:
                     errors.append(f"{path}: expected object")
@@ -394,15 +470,21 @@ def run(case: Any, result: Any) -> tuple[dict[str, Any], int]:
                 if source.get("access") not in SOURCE_ACCESS:
                     errors.append(f"{path}.access: expected read/partially_read/ocr_only/unavailable")
     elif sources is not None and default_source_model:
-        errors.append("sources: expected array when using the default evidence structure")
+        errors.append(f"{source_key}: expected array when using the default evidence structure")
 
     assertions = find_assertions(result) if default_model else None
-    assertion_count = validate_assertions(assertions, source_ids, errors, warnings) if default_model else 0
+    assertion_count = (validate_assertions(assertions, source_ids, contract_predicates(specs),
+                                           qualifiers_allow_null(specs), errors, warnings)
+                       if default_model else 0)
     if not default_model:
-        for key in ("claims", "nanopublications", "assertions"):
-            if isinstance(result.get(key), list):
-                assertion_count = len(result[key])
-                break
+        custom_assertions = find_assertions(result)
+        if isinstance(custom_assertions, list):
+            assertion_count = len(custom_assertions)
+        else:
+            for key in ("claims", "nanopublications", "assertions"):
+                if isinstance(result.get(key), list):
+                    assertion_count = len(result[key])
+                    break
     if status == "success" and isinstance(assertions, list) and not assertions:
         warnings.append("status is success but assertions is empty; valid only if the task requested no assertions")
     changes = resolved["change_records"][1]

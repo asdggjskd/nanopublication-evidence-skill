@@ -16,6 +16,8 @@ The original `/input/case.json` `output_contract` is authoritative. Preserve its
 
 A default uncertainty item is `{"item":"assertion/source/field ID","reason":"specific gap","needed":"specific evidence or manual action"}`. For a source conflict, use `{"type":"conflict","assertion_ids":["a001","a002"],"evidence_ids":["e001","e002"],"reason":"exact disagreement","needed":"scope clarification or manual review"}`. A default change record is `{"sequence":1,"action":"saved_partial_result","reason":"actual reason"}`. Do not record actions that were not performed.
 
+A contract-required field must be present with the declared type, but it is not automatically nonempty. Honor explicit `minItems`, `minLength`, `minProperties`, `enum`, and `const` constraints. An empty assertion collection can be valid when the requested scope contains no eligible conclusions; explain that scope in the main result or change record rather than inventing assertions.
+
 ## Assertion object
 
 | Field | JSON type | Requirement |
@@ -23,7 +25,7 @@ A default uncertainty item is `{"item":"assertion/source/field ID","reason":"spe
 | `id` | string | Stable unique ID such as `a001`. |
 | `statement` | string | One self-contained, scoped, independently checkable statement; preserve source strength. |
 | `subject` | object | `label` required; `identifier` optional or null when not supplied. |
-| `predicate` | string | Controlled vocabulary from `method.md`. |
+| `predicate` | string | Contract-declared controlled vocabulary when supplied; otherwise the fallback vocabulary in `method.md`. |
 | `predicate_verbatim` | string | Source relation wording; mandatory for `other`, otherwise retain when useful. |
 | `object` | object | `label` and, where relevant, `value`, `unit`, `identifier`; use null rather than inventing. |
 | `qualifiers` | object | Only applicable scope keys, such as `population`, `condition`, `method`, `dose`, `time`, `location`, `statistical_threshold`, or `study`. Use `{}` if none. |
@@ -49,14 +51,15 @@ A default uncertainty item is `{"item":"assertion/source/field ID","reason":"spe
 | Field | JSON type | Requirement |
 |---|---|---|
 | `evidence_id` | string | Unique ID such as `e001`. |
-| `source_id` | string | Must resolve to one item in `sources`. |
+| `source_id` | string | Must resolve to one item in `sources` or the contract-equivalent provenance collection. |
 | `quote` | string | Exact source span after only disclosed whitespace/line-break normalization; no paraphrase presented as quote. For OCR, this is exact OCR output with `extraction=ocr`, not a claim that original typography was independently verified. |
 | `location` | object | Enough information to return to the exact span. |
 | `support` | string | `direct`, `indirect`, or `contradicts`. |
 | `extraction` | string | `text`, `ocr`, `table`, `figure`, `xml`, or another actual method. |
-| `normalization` | string | Optional; disclose whitespace, dehyphenation, OCR correction, or other normalization. Omit for unmodified text. |
+| `normalization` | string | Optional; disclose only whitespace/line-break normalization applied to `quote`. Omit for unmodified text. |
+| `reading_note` | string | Optional separate explanation of dehyphenation, OCR correction, translation, or visual interpretation; never substitute this text for the verbatim `quote`. |
 
-`location` supports `file`, `pdf_page` (1-based physical PDF page), `printed_page`, `section`, `paragraph`, `figure`, `panel`, `table`, `row`, `column`, `caption`, `field`, `equation`, `xml_path`, and exact character offsets when actually computed. Include the relevant available fields; never guess an unavailable locator. For multi-span support, each span has its own complete evidence object.
+`location` supports `file`, `pdf_page` (1-based physical PDF page), `printed_page`, `section`, `paragraph`, `figure`, `panel`, `table`, `row`, `column`, `caption`, `field`, `equation`, `xml_path`, and exact character offsets when actually computed. Character offsets require both `start_char` and `end_char` with `0 <= start_char <= end_char`. Include the relevant available fields; never guess an unavailable locator. For multi-span support, each span has its own complete evidence object.
 
 ## Source object
 

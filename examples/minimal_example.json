@@ -19,6 +19,16 @@
     "agent_request": "Use the nanopublication-evidence Skill to complete /input/task.md with the supplied materials and save /app/output/result.json.",
     "optional_check": "python3 /skills/weekly-skill/scripts/check_result.py --case /input/case.json --result /app/output/result.json"
   },
+  "illustrative_work_ledger": [
+    {
+      "scope_item": "synthetic.txt paragraph 1",
+      "location": {"file": "synthetic.txt", "paragraph": 1},
+      "candidate_conclusions": ["c001"],
+      "disposition": "emitted",
+      "assertion_ids": ["a001"],
+      "reason": "The only eligible synthetic conclusion is represented by one atomic assertion."
+    }
+  ],
   "illustrative_output": {
     "case_id": "synthetic-demo",
     "assertions": [

@@ -1,6 +1,6 @@
 # Extraction and alignment method
 
-This file defines the reusable decision rules for version 1.0. It is original task methodology, not extracted from any formal evaluation case. Apply it only within the scope requested by the current task.
+This file defines the reusable decision rules for version 2.0. It is original task methodology, not extracted from any formal evaluation case. Apply it only within the scope requested by the current task.
 
 ## 1. Assertion granularity
 
@@ -13,11 +13,18 @@ An assertion is atomic when it has one dominant subject, one relation, one objec
 - Preserve negation, statistical non-significance, hedges such as “may” or “suggests”, and attribution such as “the authors propose”.
 - Distinguish `observation` (reported measurement/result), `author_interpretation` (the paper's interpretation), and `inference` (new inference by the Agent). Do not emit an Agent inference as a paper finding.
 
-Use a two-pass review: first find omitted eligible conclusions, then find assertions that still contain two independent truth conditions. Do not create a fixed number of assertions; coverage and atomicity determine the count.
+Use a coverage-first two-pass review. Before finalizing extraction, create a working ledger whose rows correspond to requested questions, sections, paragraphs, tables, or figures—not to an arbitrary assertion quota. Each row records the source location, eligible candidate conclusions, and one disposition:
+
+- `emitted`: one or more assertion IDs cover the candidate;
+- `answered_in_main_product`: a requested answer/translation field covers it without an added assertion;
+- `excluded_by_scope`: the actual task excludes it, with a short reason;
+- `unresolved`: the material is missing, ambiguous, or insufficient, with the exact gap.
+
+In the first review, find omitted eligible conclusions, including negative, null, hedged, and attributed findings. In the second, split assertions that still contain two independent truth conditions. Reconcile every ledger row before completion. Coverage and atomicity determine the assertion count; entity mentions and citation-only statements do not become findings unless the task requests attributed claims.
 
 ## 2. Controlled predicate vocabulary
 
-Choose the narrowest relation warranted by the evidence. Preserve the source wording in `predicate_verbatim`.
+Choose the narrowest relation warranted by the evidence. Preserve the source wording in `predicate_verbatim`. If the original contract declares a predicate enum or another controlled vocabulary, that vocabulary takes precedence over the fallback table below; do not reject or rewrite a contract-valid value merely because it is absent from this table.
 
 | Predicate | Intended relation and boundary |
 |---|---|
@@ -54,7 +61,7 @@ For `higher_than`, `lower_than`, `increases`, and `decreases`, check direction a
 
 ## 3. Minimal sufficient evidence
 
-Evidence is sufficient only when the quoted material supports every load-bearing element of the assertion. It is minimal when removing irrelevant surrounding clauses does not remove support.
+Evidence is sufficient only when the quoted material supports every load-bearing element of the assertion. It is minimal when removing irrelevant surrounding clauses does not remove support. Before accepting an evidence set, explicitly check the subject, relation, object/value, direction, polarity, attribution, and essential qualifiers against the quote; a topic match is not enough.
 
 1. Locate the sentence or smallest contiguous clause containing the relation and its essential qualifiers.
 2. If the subject is resolved elsewhere, add a second evidence item for the definition, abbreviation, figure label, or table header.
@@ -62,6 +69,8 @@ Evidence is sufficient only when the quoted material supports every load-bearing
 4. For figure-derived assertions, bind caption text and/or the precise panel, axis, legend, and visual feature. Distinguish reading a figure from the authors' textual interpretation.
 5. Keep noncontiguous passages as separate evidence objects with separate locators. `support=indirect` requires a short `confidence_basis` explaining the necessary inference.
 6. A quote that merely mentions the same entities is not evidence for the relation. A citation to another paper is provenance context, not direct evidence for the current paper's result unless the task concerns attributed claims.
+7. Preserve the extracted source exactly in `quote`, apart from disclosed whitespace/line-break normalization. Keep dehyphenated readings, OCR corrections, and translations in a separate explanation rather than silently changing the quote. For OCR, quote the actual OCR output and disclose that original typography was not independently verified.
+8. Use only locators actually observed or computed. A character range requires both `start_char` and `end_char`, with `0 <= start_char <= end_char`; a single boundary does not delimit an exact span.
 
 When the source text and a figure/table conflict, retain both observations with their own evidence, mark the conflict in `uncertainty`, and do not resolve it by preference.
 
@@ -90,7 +99,13 @@ Do not merge contradictory values. Scope them if the materials explain the diffe
 | Optional checker unavailable/fails | Keep the saved answer, perform manual checks, and disclose only the concrete unverified checks. |
 | Source metadata unavailable | Leave it null/empty as appropriate and record the traceability limitation. |
 
-## 7. Scope, limits, and maintenance
+## 7. Final reconciliation and runtime discipline
+
+Reconcile the coverage ledger against the saved result rather than relying on a general impression of completeness. Every requested item must map to an assertion ID, a main-product field, an explicit scope exclusion, or a targeted unresolved item. Then inspect each emitted assertion for residual compound truth conditions and each evidence set for missing load-bearing elements. Finally compare the saved JSON with the original contract, including nested fields, required constraints, enums, bookkeeping fields, and exact `case_id`.
+
+Reuse the initial text extraction and location map for these audits. Avoid repeated whole-document reads and repeated checker runs; one coverage pass, targeted correction, and one final structural check normally suffice. Checkpoint the main product and result after each source or small batch so a timeout leaves a usable partial answer. More assertions, longer quotes, and extra files are not improvements unless they close a demonstrated coverage or alignment gap.
+
+## 8. Scope, limits, and maintenance
 
 The method aligns scientific statements to supplied evidence; it does not independently establish physical truth, reproduce experiments, or assign calibrated probabilities. Confidence labels describe evidence alignment, not the probability that a finding is universally true. External retrieval is optional and only allowed when the current task permits it; retrieved material must become a separate source record.
 
