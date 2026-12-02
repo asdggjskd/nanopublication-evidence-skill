@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -374,7 +376,135 @@ def validate_assertions(
     return len(assertions)
 
 
-def run(case: Any, result: Any) -> tuple[dict[str, Any], int]:
+def normalized_source_text(text: str) -> str:
+    """Whitespace-only comparison; case, punctuation, spelling, and hyphens remain significant."""
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def verify_source_quotes(
+    assertions: Any,
+    sources: Any,
+    materials: Path | None,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """Verify direct text quotes when the actual source can be read without inference."""
+    report: dict[str, Any] = {"enabled": materials is not None, "verified": 0, "skipped": 0,
+                              "mismatched": 0, "sources_read": 0}
+    if materials is None:
+        return report
+    if not isinstance(assertions, list) or not isinstance(sources, list):
+        warnings.append("quote verification: default assertions/sources arrays are unavailable; skipped")
+        return report
+    root = materials.resolve()
+    if not root.is_dir():
+        warnings.append(f"quote verification: materials directory is unavailable: {materials}")
+        return report
+    source_by_id = {source.get("source_id"): source for source in sources
+                    if isinstance(source, dict) and isinstance(source.get("source_id"), str)}
+    text_cache: dict[Path, str | None] = {}
+    warned: set[str] = set()
+
+    def warn_once(key: str, message: str) -> None:
+        if key not in warned:
+            warned.add(key)
+            warnings.append(message)
+
+    def resolve_source(filename: str) -> Path | None:
+        supplied = Path(filename)
+        candidate = supplied if supplied.is_absolute() else root / supplied
+        resolved = candidate.resolve()
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            warn_once(f"outside:{filename}", f"quote verification: source is outside materials root; skipped: {filename}")
+            return None
+        if resolved.is_file():
+            return resolved
+        matches = [path for path in root.rglob(supplied.name) if path.is_file()] if supplied.name else []
+        if len(matches) == 1:
+            resolved_match = matches[0].resolve()
+            try:
+                resolved_match.relative_to(root)
+            except ValueError:
+                warn_once(f"outside:{filename}", f"quote verification: resolved source is outside materials root; skipped: {filename}")
+                return None
+            return resolved_match
+        warn_once(f"missing:{filename}", f"quote verification: source file not uniquely found; skipped: {filename}")
+        return None
+
+    def read_source(path: Path) -> str | None:
+        if path in text_cache:
+            return text_cache[path]
+        suffix = path.suffix.lower()
+        text = None
+        try:
+            if suffix in {".txt", ".md", ".json", ".jsonl", ".csv", ".tsv", ".xml", ".html"}:
+                text = path.read_text(encoding="utf-8-sig")
+            elif suffix == ".pdf":
+                executable = shutil.which("pdftotext")
+                if executable:
+                    completed = subprocess.run([executable, str(path), "-"], stdout=subprocess.PIPE,
+                                               stderr=subprocess.PIPE, check=False, timeout=45)
+                    if completed.returncode == 0:
+                        text = completed.stdout.decode("utf-8", "replace")
+                    else:
+                        detail = completed.stderr.decode("utf-8", "replace").strip()[:200]
+                        warn_once(f"pdf:{path}", f"quote verification: pdftotext failed for {path.name}: {detail}")
+                else:
+                    warn_once("pdftotext", "quote verification: pdftotext unavailable; PDF quotes need manual source search")
+            else:
+                warn_once(f"suffix:{path}", f"quote verification: unsupported direct-text source type; skipped: {path.name}")
+        except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
+            warn_once(f"read:{path}", f"quote verification: cannot read {path.name}: {exc}")
+        text_cache[path] = normalized_source_text(text) if text is not None else None
+        return text_cache[path]
+
+    for assertion in assertions:
+        if not isinstance(assertion, dict):
+            continue
+        evidence_items = assertion.get("evidence", [])
+        if not isinstance(evidence_items, list):
+            continue
+        for evidence in evidence_items:
+            if not isinstance(evidence, dict):
+                continue
+            if str(evidence.get("extraction", "")).strip().lower() != "text":
+                report["skipped"] += 1
+                continue
+            source_id = evidence.get("source_id")
+            source = source_by_id.get(source_id) if isinstance(source_id, str) else None
+            if not isinstance(source, dict) or not isinstance(source.get("file"), str):
+                report["skipped"] += 1
+                warn_once(f"source:{evidence.get('source_id')}", "quote verification: unresolved source metadata; skipped")
+                continue
+            access = source.get("access")
+            if isinstance(access, str) and access in {"ocr_only", "unavailable"}:
+                report["skipped"] += 1
+                continue
+            path = resolve_source(source["file"])
+            if path is None:
+                report["skipped"] += 1
+                continue
+            text = read_source(path)
+            raw_quote = evidence.get("quote")
+            if not isinstance(raw_quote, str):
+                report["skipped"] += 1
+                continue
+            normalized_quote = normalized_source_text(raw_quote)
+            if text is None or not text or not normalized_quote:
+                report["skipped"] += 1
+                continue
+            if normalized_quote not in text:
+                report["mismatched"] += 1
+                errors.append(f"evidence {evidence.get('evidence_id')}: quote not found in {source['file']} using whitespace-only matching")
+            else:
+                report["verified"] += 1
+    report["sources_read"] = sum(value is not None for value in text_cache.values())
+    return report
+
+
+def run(case: Any, result: Any, materials: Path | None = None) -> tuple[dict[str, Any], int]:
     errors: list[str] = []
     warnings: list[str] = []
     if not isinstance(case, dict):
@@ -490,6 +620,7 @@ def run(case: Any, result: Any) -> tuple[dict[str, Any], int]:
     changes = resolved["change_records"][1]
     if status == "success" and not changes:
         warnings.append("status is success but change_records is empty")
+    quote_report = verify_source_quotes(assertions, sources, materials if default_model else None, errors, warnings)
     report = {
         "status": "valid" if not errors else "invalid",
         "case_id": result.get("case_id"),
@@ -497,9 +628,10 @@ def run(case: Any, result: Any) -> tuple[dict[str, Any], int]:
         "assertion_count": assertion_count,
         "source_count": len(source_ids),
         "default_assertion_checks": default_model,
+        "quote_verification": quote_report,
         "errors": errors,
         "warnings": warnings,
-        "scope": "Structural and referential checks only; scientific support requires source review. Custom assertion schemas receive contract validation but not default assertion-shape checks.",
+        "scope": "Structural, referential, and optional direct-text quote-presence checks only; scientific support requires source review. Custom assertion schemas receive contract validation but not default assertion-shape checks.",
     }
     return report, (1 if errors else 0)
 
@@ -508,12 +640,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", required=True, type=Path, help="Input case.json")
     parser.add_argument("--result", required=True, type=Path, help="Result JSON to check")
+    parser.add_argument("--materials", type=Path, help="Optional actual input root for direct-text quote verification")
     parser.add_argument("--report", type=Path, help="Optional path for the JSON check report")
     args = parser.parse_args()
     try:
         case = load_json(args.case)
         result = load_json(args.result)
-        report, exit_code = run(case, result)
+        report, exit_code = run(case, result, materials=args.materials)
         rendered = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)

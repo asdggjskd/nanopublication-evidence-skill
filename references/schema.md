@@ -61,6 +61,8 @@ A contract-required field must be present with the declared type, but it is not 
 
 `location` supports `file`, `pdf_page` (1-based physical PDF page), `printed_page`, `section`, `paragraph`, `figure`, `panel`, `table`, `row`, `column`, `caption`, `field`, `equation`, `xml_path`, and exact character offsets when actually computed. Character offsets require both `start_char` and `end_char` with `0 <= start_char <= end_char`. Include the relevant available fields; never guess an unavailable locator. For multi-span support, each span has its own complete evidence object.
 
+When the checker is called with `--materials`, a readable direct-text `quote` must occur in the referenced source after whitespace-only normalization. OCR, figure, table, unavailable, or unreadable sources are reported as skipped rather than treated as automatically verified. Quote presence alone does not prove scientific support.
+
 ## Source object
 
 | Field | JSON type | Requirement |

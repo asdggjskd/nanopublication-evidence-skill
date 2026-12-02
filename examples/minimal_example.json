@@ -17,7 +17,7 @@
   },
   "invocation": {
     "agent_request": "Use the nanopublication-evidence Skill to complete /input/task.md with the supplied materials and save /app/output/result.json.",
-    "optional_check": "python3 /skills/weekly-skill/scripts/check_result.py --case /input/case.json --result /app/output/result.json"
+    "optional_check": "python3 /skills/weekly-skill/scripts/check_result.py --case /input/case.json --result /app/output/result.json --materials /input"
   },
   "illustrative_work_ledger": [
     {

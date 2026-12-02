@@ -1,6 +1,6 @@
 # Extraction and alignment method
 
-This file defines the reusable decision rules for version 2.0. It is original task methodology, not extracted from any formal evaluation case. Apply it only within the scope requested by the current task.
+This file defines the reusable decision rules for version 2.1. It is original task methodology, not extracted from any formal evaluation case. Apply it only within the scope requested by the current task.
 
 ## 1. Assertion granularity
 
@@ -71,6 +71,7 @@ Evidence is sufficient only when the quoted material supports every load-bearing
 6. A quote that merely mentions the same entities is not evidence for the relation. A citation to another paper is provenance context, not direct evidence for the current paper's result unless the task concerns attributed claims.
 7. Preserve the extracted source exactly in `quote`, apart from disclosed whitespace/line-break normalization. Keep dehyphenated readings, OCR corrections, and translations in a separate explanation rather than silently changing the quote. For OCR, quote the actual OCR output and disclose that original typography was not independently verified.
 8. Use only locators actually observed or computed. A character range requires both `start_char` and `end_char`, with `0 <= start_char <= end_char`; a single boundary does not delimit an exact span.
+9. Before export, search every direct-text quote in the actual source after whitespace-only normalization. The optional checker `--materials` mode automates this presence check for readable text files and PDF text extracted by `pdftotext`; it does not establish scientific sufficiency. Skip OCR, figure, table, unavailable, or unreadable sources with a concrete warning and perform a manual source search when possible. A verified mismatch requires correction or an honest status/confidence downgrade, not silent normalization.
 
 When the source text and a figure/table conflict, retain both observations with their own evidence, mark the conflict in `uncertainty`, and do not resolve it by preference.
 
